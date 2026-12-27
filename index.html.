@@ -1,0 +1,252 @@
+
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DENRI CHESS</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:radial-gradient(circle,#32105b,#090414);
+ color:white;font-family:Arial,sans-serif;
+ text-align:center;padding:20px 10px;
+}
+h1{color:#c99aff;letter-spacing:3px}
+.subtitle{color:#aaa}
+#status{margin:15px;font-size:18px}
+#board{
+ width:min(94vw,480px);
+ aspect-ratio:1;
+ display:grid;grid-template-columns:repeat(8,1fr);
+ margin:15px auto;border:4px solid #bd8aff;
+ border-radius:5px;overflow:hidden;
+}
+.cell{
+ display:flex;align-items:center;justify-content:center;
+ font-size:clamp(25px,9vw,52px);
+ position:relative;cursor:pointer;user-select:none;
+}
+.light{background:#f0d9b5}
+.dark{background:#956b48}
+.selected{background:#f5e642!important}
+.target:after{
+ content:"";width:25%;height:25%;border-radius:50%;
+ background:#277c38;position:absolute;opacity:.8
+}
+.white{color:#fff;text-shadow:1px 2px 3px #222}
+.black{color:#171717;text-shadow:0 1px 2px white}
+button{
+ background:#762bb4;color:white;border:0;
+ padding:12px 20px;border-radius:10px;
+ margin:5px;font-size:15px;font-weight:bold;
+}
+button:active{background:#a85be8}
+.panel{
+ max-width:480px;margin:15px auto;padding:15px;
+ background:#201033;border:1px solid #7544a0;
+ border-radius:15px;
+}
+#moves{max-height:120px;overflow:auto;color:#ddd}
+</style>
+</head>
+<body>
+
+<h1>♟ DENRI CHESS</h1>
+<div class="subtitle">ONLINE CHESS GAME</div>
+
+<div id="status">White to move</div>
+<div id="board"></div>
+
+<div>
+<button onclick="undo()">↩ Back</button>
+<button onclick="restart()">⟳ Restart</button>
+</div>
+
+<div class="panel">
+<h3>MOVE HISTORY</h3>
+<div id="moves">Game started</div>
+</div>
+
+<script>
+const initial=[
+"r","n","b","q","k","b","n","r",
+"p","p","p","p","p","p","p","p",
+"","","","","","","","",
+"","","","","","","","",
+"","","","","","","","",
+"","","","","","","","",
+"P","P","P","P","P","P","P","P",
+"R","N","B","Q","K","B","N","R"
+];
+
+const icons={
+K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",
+k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"
+};
+
+let board=[...initial];
+let turn="w";
+let selected=null;
+let history=[];
+let moves=[];
+let gameOver=false;
+
+function color(p){
+ if(!p)return "";
+ return p===p.toUpperCase()?"w":"b";
+}
+
+function draw(){
+ const el=document.getElementById("board");
+ el.innerHTML="";
+ for(let i=0;i<64;i++){
+  const cell=document.createElement("div");
+  cell.className="cell "+((Math.floor(i/8)+i%8)%2?"dark":"light");
+  if(selected===i)cell.classList.add("selected");
+  const p=board[i];
+  if(p){
+   cell.textContent=icons[p];
+   cell.classList.add(color(p)==="w"?"white":"black");
+  }
+  cell.onclick=()=>clickSquare(i);
+  el.appendChild(cell);
+ }
+ document.getElementById("status").textContent=
+ gameOver?"Game over":(turn==="w"?"White":"Black")+" to move";
+ document.getElementById("moves").innerHTML=
+ moves.map((m,i)=>`${i+1}. ${m}`).join("<br>")||"Game started";
+}
+
+function attacked(pos,target,by){
+ for(let i=0;i<64;i++){
+  const p=pos[i];if(!p||color(p)!==by)continue;
+  const r=Math.floor(i/8),c=i%8;
+  const tr=Math.floor(target/8),tc=target%8;
+  const dr=tr-r,dc=tc-c;
+  const t=p.toLowerCase();
+  if(t==="p"&&dr===(by==="w"?-1:1)&&Math.abs(dc)===1)return true;
+  if(t==="n"&&Math.abs(dr)*Math.abs(dc)===2)return true;
+  if(t==="k"&&Math.max(Math.abs(dr),Math.abs(dc))===1)return true;
+  if(t==="b"||t==="q"||t==="r"){
+   if(t==="b"&&Math.abs(dr)!==Math.abs(dc))continue;
+   if(t==="r"&&dr!==0&&dc!==0)continue;
+   if(dr===0&&dc===0)continue;
+   const sr=Math.sign(dr),sc=Math.sign(dc);
+   let rr=r+sr,cc=c+sc,blocked=false;
+   while(rr!==tr||cc!==tc){
+    if(pos[rr*8+cc]){blocked=true;break}
+    rr+=sr;cc+=sc;
+   }
+   if(!blocked)return true;
+  }
+ }
+ return false;
+}
+
+function inCheck(pos,side){
+ const king=pos.indexOf(side==="w"?"K":"k");
+ return king<0||attacked(pos,king,side==="w"?"b":"w");
+}
+
+function pseudo(pos,from){
+ const p=pos[from],side=color(p),type=p.toLowerCase();
+ const r=Math.floor(from/8),c=from%8;
+ const out=[];
+ function add(rr,cc){
+  if(rr<0||rr>7||cc<0||cc>7)return false;
+  const to=rr*8+cc;
+  if(color(pos[to])===side)return false;
+  out.push(to);
+  return !pos[to];
+ }
+ if(type==="p"){
+  const d=side==="w"?-1:1;
+  if(r+d>=0&&r+d<8&&!pos[(r+d)*8+c]){
+   add(r+d,c);
+   if(r===(side==="w"?6:1)&&!pos[(r+2*d)*8+c])add(r+2*d,c);
+  }
+  for(const dc of [-1,1]){
+   const rr=r+d,cc=c+dc;
+   if(rr>=0&&rr<8&&cc>=0&&cc<8&&color(pos[rr*8+cc])=== (side==="w"?"b":"w"))add(rr,cc);
+  }
+ }
+ if(type==="n"){
+  for(const [dr,dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]])add(r+dr,c+dc);
+ }
+ if(["b","r","q"].includes(type)){
+  const dirs=[];
+  if(type!=="r")dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+  if(type!=="b")dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+  for(const [dr,dc] of dirs){
+   let rr=r+dr,cc=c+dc;
+   while(add(rr,cc)){rr+=dr;cc+=dc}
+  }
+ }
+ if(type==="k"){
+  for(let dr=-1;dr<=1;dr++)
+   for(let dc=-1;dc<=1;dc++)
+    if(dr||dc)add(r+dr,c+dc);
+ }
+ return out;
+}
+
+function legal(pos,from){
+ return pseudo(pos,from).filter(to=>{
+  const next=[...pos];next[to]=next[from];next[from]="";
+  if(next[to].toLowerCase()==="p"&&(to<8||to>=56))next[to]=sideOf(next[to])==="w"?"Q":"q";
+  return !inCheck(next,color(pos[from]));
+ });
+}
+function sideOf(p){return color(p)}
+
+function clickSquare(i){
+ if(gameOver)return;
+ if(selected!==null){
+  const choices=legal(board,selected);
+  if(choices.includes(i)){
+   save();
+   board[i]=board[selected];
+   board[selected]="";
+   if(board[i]==="P"&&i<8)board[i]="Q";
+   if(board[i]==="p"&&i>=56)board[i]="q";
+   moves.push(String.fromCharCode(97+i%8)+(8-Math.floor(i/8)));
+   turn=turn==="w"?"b":"w";
+   selected=null;
+   checkEnd();
+   draw();return;
+  }
+ }
+ if(board[i]&&color(board[i])===turn)selected=i;
+ else selected=null;
+ draw();
+}
+
+function save(){
+ history.push({board:[...board],turn,moves:[...moves]});
+}
+function undo(){
+ if(!history.length)return;
+ const h=history.pop();
+ board=h.board;turn=h.turn;moves=h.moves;
+ selected=null;gameOver=false;draw();
+}
+function restart(){
+ board=[...initial];turn="w";selected=null;
+ history=[];moves=[];gameOver=false;draw();
+}
+function checkEnd(){
+ let all=[];
+ for(let i=0;i<64;i++)
+  if(board[i]&&color(board[i])===turn)
+   all.push(...legal(board,i));
+ if(!all.length){
+  gameOver=true;
+  document.getElementById("status").textContent=
+  inCheck(board,turn)?"CHECKMATE!":"DRAW!";
+ }
+}
+draw();
+</script>
+</body>
+</html>
